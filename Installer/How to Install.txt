@@ -1,0 +1,37 @@
+SiliconScope — Apple Silicon performance observatory
+=====================================================
+
+Requirements: a Mac with Apple Silicon (M1 or later) running macOS 14 Sonoma or later.
+
+Install
+-------
+1. Drag SiliconScope.app onto the Applications folder in this window.
+2. Eject the SiliconScope disk image.
+3. Open SiliconScope from Applications. It lives in the menu bar (no Dock icon).
+
+First launch
+------------
+This build is not notarized by Apple, so macOS will block it the first time:
+  • Open SiliconScope once — macOS shows a warning. Click Done.
+  • Open System Settings → Privacy & Security, scroll down, and click "Open Anyway" next to SiliconScope.
+  • Confirm with your password or Touch ID.
+You only need to do this once.
+
+Using it
+--------
+  • Click the menu-bar numbers to open the live popover.
+  • History… shows charts for the last hour up to 30 days.
+  • Settings… chooses which metrics appear in the menu bar, the refresh interval, and launch at login.
+  • Widgets: right-click the desktop → Edit Widgets → search "SiliconScope".
+
+Privacy
+-------
+SiliconScope makes no network connections. History is stored only on this Mac in
+~/Library/Application Support/SiliconScope/
+
+Uninstall
+---------
+Quit SiliconScope from its popover, delete it from Applications, and optionally delete
+~/Library/Application Support/SiliconScope/
+
+Free and open source under the MIT License.
