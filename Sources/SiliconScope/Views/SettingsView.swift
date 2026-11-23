@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(MenuBarPrefs.showMemory) private var showMemory = true
     @AppStorage(MenuBarPrefs.showPower) private var showPower = true
     @AppStorage(MenuBarPrefs.interval) private var refreshInterval = MenuBarPrefs.defaultInterval
+    @AppStorage(GlassPrefs.key) private var glassTheme = GlassPrefs.defaultValue
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @State private var databaseSize: UInt64 = 0
@@ -27,6 +28,15 @@ struct SettingsView: View {
                     ForEach(MenuBarPrefs.intervalChoices, id: \.self) { Text("\($0) s").tag($0) }
                 }
                 Text("Values are averaged over the interval. Longer intervals use less CPU; history is always recorded every 2 s.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Appearance") {
+                Toggle("Liquid Glass theme", isOn: $glassTheme)
+                    .disabled(!GlassPrefs.isSupported)
+                Text(GlassPrefs.isSupported
+                     ? "Shows the menu bar panel's tiles and controls in Apple's Liquid Glass style."
+                     : "Requires macOS 26.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

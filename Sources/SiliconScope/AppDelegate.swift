@@ -50,7 +50,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         runSelfTestIfRequested()
+        #if DEBUG
+        runGlassSnapshotIfRequested()
+        #endif
     }
+
+    #if DEBUG
+    // MARK: Glass snapshot (debug only)
+
+    /// `--glass-snapshot <dir>`: after collecting data, opens the popover, history and settings windows with the
+    /// Liquid Glass theme off and on, in light and dark, captures each on-screen window (real glass rendering) to PNG,
+    /// restores the user's glass preference and appearance, then quits.
+    private func runGlassSnapshotIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--glass-snapshot"), i + 1 < args.count else { return }
+        let out = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let defaults = UserDefaults.standard
+        let savedGlass = defaults.object(forKey: GlassPrefs.key)
+        var steps: [(scheme: String, glass: Bool)] = []
+        for scheme in ["light", "dark"] { for glass in [false, true] { steps.append((scheme, glass)) } }
+
+        func restore() {
+            if let savedGlass { defaults.set(savedGlass, forKey: GlassPrefs.key) } else { defaults.removeObject(forKey: GlassPrefs.key) }
+            NSApp.appearance = nil
+            popover.appearance = nil
+        }
+        func after(_ s: Double, _ body: @escaping @MainActor () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + s) { MainActor.assumeIsolated { body() } }
+        }
+        func run(_ index: Int) {
+            guard index < steps.count else { restore(); after(0.3) { NSApp.terminate(nil) }; return }
+            let step = steps[index]
+            let name = { (screen: String) in "\(screen)-\(step.glass ? "glass" : "plain")-\(step.scheme).png" }
+            NSApp.appearance = NSAppearance(named: step.scheme == "dark" ? .darkAqua : .aqua)
+            popover.appearance = NSApp.appearance   // the popover otherwise follows the menu bar appearance
+            defaults.set(step.glass, forKey: GlassPrefs.key)
+            after(0.5) { [self] in
+                showHistory()
+                historyWindow?.setFrameOrigin(NSPoint(x: 40, y: 40))
+                after(2.0) { [self] in
+                    captureWindow(historyWindow, to: out.appendingPathComponent(name("history")))
+                    showSettings()
+                    after(1.2) { [self] in
+                        captureWindow(settingsWindow, to: out.appendingPathComponent(name("settings")))
+                        settingsWindow?.orderOut(nil)
+                        historyWindow?.orderOut(nil)
+                        togglePopover(statusItem.button!)
+                        after(1.2) { [self] in
+                            capturePopover(to: out.appendingPathComponent(name("popover")), attempts: 4) {
+                                self.popover.performClose(nil)
+                                after(0.6) { run(index + 1) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        popover.behavior = .applicationDefined   // keep it open while other windows come and go
+        after(12) { run(0) }
+    }
+
+    /// Popover windows sometimes come back blank on the first capture (still compositing); retry until content appears.
+    private func capturePopover(to url: URL, attempts: Int, then done: @escaping @MainActor () -> Void) {
+        if !popover.isShown { togglePopover(statusItem.button!) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in MainActor.assumeIsolated {
+            if self.captureWindow(self.popover.contentViewController?.view.window, to: url) || attempts <= 1 { done() }
+            else { self.capturePopover(to: url, attempts: attempts - 1, then: done) }
+        } }
+    }
+
+    @discardableResult
+    private func captureWindow(_ window: NSWindow?, to url: URL) -> Bool {
+        typealias CapFn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let window, let sym = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage") else { return false }
+        let capture = unsafeBitCast(sym, to: CapFn.self)
+        guard let image = capture(.null, 8, UInt32(window.windowNumber), 1 | 8)?.takeRetainedValue(),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            print("capture failed: \(url.lastPathComponent)"); return false
+        }
+        // Reject fully transparent captures (window not composited yet).
+        let rep = NSBitmapImageRep(cgImage: image)
+        let opaque = stride(from: 0, to: rep.pixelsHigh, by: 16).contains { y in
+            stride(from: 0, to: rep.pixelsWide, by: 16).contains { x in (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 }
+        }
+        guard opaque else { print("blank capture: \(url.lastPathComponent)"); return false }
+        try? png.write(to: url)
+        print("wrote \(url.path)")
+        return true
+    }
+    #endif
 
     // MARK: Self-test
 

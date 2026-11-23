@@ -7,6 +7,8 @@ struct PopoverView: View {
     var openHistory: () -> Void = {}
     var openSettings: () -> Void = {}
     @State private var sort: ProcessSort = .cpu
+    @AppStorage(GlassPrefs.key) private var glassTheme = GlassPrefs.defaultValue
+    private var glass: Bool { glassTheme && GlassPrefs.isSupported }
 
     enum ProcessSort: String, CaseIterable, Identifiable {
         case cpu = "CPU", memory = "Memory", energy = "Energy"
@@ -17,20 +19,22 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if let s = model.latest {
+                GlassGroup(glass: glass) {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     MetricTile(title: "CPU", value: Format.percent(s.cpu.total),
                                detail: "P \(Format.percent(s.cpu.performance)) · E \(Format.percent(s.cpu.efficiency))",
-                               points: model.cpuHistory, maxValue: 1, tint: .blue)
+                               points: model.cpuHistory, maxValue: 1, tint: .blue, glass: glass)
                     MetricTile(title: "GPU", value: Format.percent(s.gpu),
                                detail: s.gpu == nil ? "Unavailable" : "Utilisation",
-                               points: model.gpuHistory, maxValue: 1, tint: .purple)
+                               points: model.gpuHistory, maxValue: 1, tint: .purple, glass: glass)
                     MetricTile(title: "Memory", value: Format.percent(s.memory.usedFraction),
                                detail: "\(Format.bytes(s.memory.used)) of \(Format.bytes(s.memory.total))",
                                points: model.memoryHistory, maxValue: 1, tint: s.memory.pressure.color,
-                               badge: s.memory.pressure == .normal ? nil : s.memory.pressure.label)
+                               badge: s.memory.pressure == .normal ? nil : s.memory.pressure.label, glass: glass)
                     MetricTile(title: "Power", value: Format.watts(s.power?.total),
                                detail: powerDetail(s.power),
-                               points: model.powerHistory, maxValue: nil, tint: .orange)
+                               points: model.powerHistory, maxValue: nil, tint: .orange, glass: glass)
+                }
                 }
                 memoryDetail(s.memory)
                 processList
@@ -56,7 +60,7 @@ struct PopoverView: View {
                 Label(Format.thermal(thermal), systemImage: "thermometer.medium")
                     .font(.caption)
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(thermal.color.opacity(0.18), in: Capsule())
+                    .modifier(CapsuleBadge(glass: glass, tint: thermal.color))
                     .accessibilityLabel("Thermal state \(Format.thermal(thermal))")
             }
         }
@@ -145,6 +149,7 @@ struct PopoverView: View {
             Button("Quit") { NSApp.terminate(nil) }
         }
         .controlSize(.small)
+        .modifier(GlassButtons(glass: glass))
     }
 
 }
@@ -157,11 +162,17 @@ struct MetricTile: View {
     let maxValue: Double?
     let tint: Color
     var badge: String? = nil
+    var glass = false
+
+    /// Vibrant `.secondary` loses contrast on glass, so glass tiles use a fixed-opacity primary instead.
+    private var secondaryStyle: AnyShapeStyle {
+        glass ? AnyShapeStyle(Color.primary.opacity(0.72)) : AnyShapeStyle(.secondary)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(title).font(.caption).foregroundStyle(secondaryStyle)
                 Spacer()
                 if let badge {
                     Text(badge).font(.caption2.weight(.semibold))
@@ -170,7 +181,7 @@ struct MetricTile: View {
                 }
             }
             Text(value).font(.title2.weight(.semibold)).monospacedDigit()
-            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(detail).font(.caption2).foregroundStyle(secondaryStyle).lineLimit(1)
             Chart(points) { point in
                 AreaMark(x: .value("Time", point.time), y: .value(title, point.value))
                     .foregroundStyle(tint.opacity(0.2).gradient)
@@ -184,7 +195,7 @@ struct MetricTile: View {
             .frame(height: 34)
         }
         .padding(10)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .modifier(CardBackground(glass: glass))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) \(value), \(detail)")
     }
